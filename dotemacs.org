@@ -261,6 +261,42 @@ that directory."
               (vterm-insert text))))
       (error "Paste failed: clipboard is empty or not image data"))))
 
+(defun my/terminal-text-unwrap (text)
+  "Return TEXT copied from a terminal as plain paragraphs.
+Drops the left gutter (indentation and Claude Code's ▎ │ ⏺ ● ⎿ marks),
+joins lines that only broke at the terminal width, and keeps blank
+lines between paragraphs and each list item on its own line."
+  (let ((gutter "\\`[ \t]*\\(?:[▎▍▌│┃⏺●⎿][ \t]*\\)*")
+        (list-item "\\`\\(?:[-*+•]\\|[0-9]+[.)]\\)[ \t]")
+        out cur)
+    (dolist (line (split-string text "\r?\n"))
+      (setq line (string-trim-right (replace-regexp-in-string gutter "" line)))
+      (cond
+       ((string-empty-p line)
+        (when cur (push cur out) (setq cur nil))
+        (unless (equal (car out) "") (push "" out)))
+       ((and cur (not (string-match-p list-item line)))
+        (setq cur (concat cur " " line)))
+       (t
+        (when cur (push cur out))
+        (setq cur line))))
+    (when cur (push cur out))
+    (string-trim (string-join (nreverse out) "\n"))))
+
+(defun my/unwrap-terminal-text (&optional beg end)
+  "Unwrap terminal-wrapped text and copy the result to the clipboard.
+With an active region, clean the text between BEG and END; otherwise
+clean the latest kill (what you last copied, e.g. from ghostel).
+See `my/terminal-text-unwrap'."
+  (interactive (when (use-region-p) (list (region-beginning) (region-end))))
+  (let ((clean (my/terminal-text-unwrap
+                (if beg
+                    (buffer-substring-no-properties beg end)
+                  (or (current-kill 0 t) (user-error "Nothing copied"))))))
+    (kill-new clean)
+    (deactivate-mark)
+    (message "Copied unwrapped text (%d chars)" (length clean))))
+
 
 (defun my/generate-weekly-todos (start-date start-value num-weeks message mutator mutator-arg-spec)
   "Generates TODO org-mode agenda items for a number of weeks with a
@@ -731,6 +767,8 @@ back to the newest installed version when no default alias resolves."
            ("C-c t" . my/open-text-buffer)
            ("C-c RET" . my-proj/shell)
            ("C-c v RET" . my-proj/ghostel)
+           ("C-c v c" . my-proj/ghostel-claude)
+           ("C-c v w" . my/unwrap-terminal-text)
            ("C-x C-b" . ibuffer)
            ("C-M-n" . forward-paragraph)
            ("C-M-p" . backward-paragraph)
@@ -1139,13 +1177,28 @@ Outside a project, open or switch to the shared default `*ghostel*'
 buffer instead of prompting for a project.  Matches the behavior and
 window management of `my-proj/shell`."
     (interactive)
+    (my-proj/ghostel-open "ghostel"))
+
+  (defun my-proj/ghostel-claude ()
+    "Open or switch to a ghostel running Claude Code for the current project.
+Like `my-proj/ghostel', but the buffer is `*<project>-ghostel-claude*'
+\(`*ghostel-claude*' outside a project) and a new one starts `claude'
+in its shell, so the shell is still there after Claude exits."
+    (interactive)
+    (my-proj/ghostel-open "ghostel-claude" "claude"))
+
+  (defun my-proj/ghostel-open (name &optional command)
+    "Open or switch to the project ghostel buffer named after NAME.
+The buffer is `project-prefixed-buffer-name' of NAME, or `*NAME*'
+outside a project.  When the buffer has to be created and COMMAND is
+non-nil, type COMMAND into its shell."
     ;; Dynamic variables
     (defvar ghostel-buffer-name)
     (let* ((proj (project-current nil))
            (default-directory (if proj (project-root proj) default-directory))
            (ghostel-buffer-name (if proj
-                                    (project-prefixed-buffer-name "ghostel")
-                                  "*ghostel*"))
+                                    (project-prefixed-buffer-name name)
+                                  (format "*%s*" name)))
            (current-open-and-visible-frames (length (cl-remove-if-not #'window-live-p (window-list))))
            (current-buffer-directory (or (file-name-directory (or (buffer-file-name) ""))
                                          default-directory)))
@@ -1169,10 +1222,14 @@ window management of `my-proj/shell`."
           ;; default name instead, in the next free slot.
           (require 'ghostel)
           (let* ((default-directory current-buffer-directory)
-                 (context `((kind . term) (name . ,ghostel-buffer-name))))
-            (ghostel-create ghostel-buffer-name
-                            display-buffer--same-window-action
-                            `(,@context (instance . ,(ghostel--next-instance context)))))))))
+                 (context `((kind . term) (name . ,ghostel-buffer-name)))
+                 (buffer (ghostel-create ghostel-buffer-name
+                                         display-buffer--same-window-action
+                                         `(,@context (instance . ,(ghostel-next-instance context))))))
+            ;; The pty holds the typed command until the shell reads it.
+            (when command
+              (with-current-buffer buffer
+                (ghostel-send-string (concat command "\r")))))))))
 
 
 
