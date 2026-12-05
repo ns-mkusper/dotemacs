@@ -1216,20 +1216,39 @@ non-nil, type COMMAND into its shell."
           (if (<= current-open-and-visible-frames 1)
               (select-window (split-window-right))
             (other-window 1))
-          ;; Set the directory context before launching ghostel.
-          ;; `ghostel' finds its terminal by identity, not name, so it
-          ;; would switch to a renamed buffer; create one under the
-          ;; default name instead, in the next free slot.
-          (require 'ghostel)
-          (let* ((default-directory current-buffer-directory)
-                 (context `((kind . term) (name . ,ghostel-buffer-name)))
-                 (buffer (ghostel-create ghostel-buffer-name
-                                         display-buffer--same-window-action
-                                         `(,@context (instance . ,(ghostel-next-instance context))))))
-            ;; The pty holds the typed command until the shell reads it.
-            (when command
-              (with-current-buffer buffer
-                (ghostel-send-string (concat command "\r")))))))))
+          (let ((default-directory current-buffer-directory))
+            (if (my-proj/use-rexterm-p)
+                ;; The shell lives in a Rex session labelled after the
+                ;; buffer, so a session left from an earlier buffer (or
+                ;; Emacs) is attached, and COMMAND only goes to a new one.
+                (rexterm-create ghostel-buffer-name
+                                display-buffer--same-window-action
+                                (and command (concat command "\r")))
+              (my-proj/ghostel-create ghostel-buffer-name command)))))))
+
+  (declare-function rexterm-create "rexterm" (&optional name display initial-input))
+
+  (defun my-proj/use-rexterm-p ()
+    "Non-nil when project terminals should be rexterm buffers.
+That is when rexterm and the `rex' program are installed and
+`default-directory' is local; a remote directory gets a plain ghostel."
+    (and (not (file-remote-p default-directory))
+         (fboundp 'rexterm-create)
+         (executable-find "rex")))
+
+  (defun my-proj/ghostel-create (name command)
+    "Create a ghostel buffer NAME in the selected window, typing COMMAND."
+    ;; `ghostel' finds its terminal by identity, not name, so it would
+    ;; switch to a renamed buffer; create one under the default name
+    ;; instead, in the next free slot.
+    (require 'ghostel)
+    (let* ((context `((kind . term) (name . ,name)))
+           (buffer (ghostel-create name display-buffer--same-window-action
+                                   `(,@context (instance . ,(ghostel-next-instance context))))))
+      ;; The pty holds the typed command until the shell reads it.
+      (when command
+        (with-current-buffer buffer
+          (ghostel-send-string (concat command "\r"))))))
 
 
 
@@ -2862,6 +2881,14 @@ instead of PRIMARY, and it pastes even when the program has mouse reporting on."
                                 "CHERE_INVOKING=1"
                                 ;; Keep the Windows PATH (python, git, ...)
                                 "MSYS2_PATH_TYPE=inherit"))))
+
+;; Project terminals (C-c v RET, C-c v c) run their shells in Rex
+;; sessions on this machine when Rex is installed: killing the buffer or
+;; quitting Emacs only detaches, and the phone app can attach too.
+(use-package rexterm
+  :straight (rexterm :host github :repo "ns-mkusper/rexterm")
+  :if (executable-find "rex")
+  :commands (rexterm rexterm-project rexterm-attach rexterm-create rexterm-kill-session))
 
 (provide '60-ghostel)
 
