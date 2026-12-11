@@ -4094,6 +4094,23 @@ Comments:
 
 #+end_src
 
+* File: inits/60-server.el
+#+begin_src emacs-lisp :tangle inits/60-server.el
+;;; -*- lexical-binding: t -*-
+;; Start the Emacs server so emacsclient can attach to this session. Used by
+;; emacs-zbook (xpra): it opens a frame of this running Emacs on the xpra
+;; display, so remote access keeps your buffers. Skipped if a server is
+;; already running (e.g. under `emacs --daemon').
+(require 'server)
+(add-hook 'after-init-hook
+          (lambda ()
+            (unless (server-running-p)
+              (server-start))))
+
+(provide '60-server)
+
+#+end_src
+
 * File: inits/60-shell.el
 #+begin_src emacs-lisp :tangle inits/60-shell.el
 ;;; -*- lexical-binding: t -*-
