@@ -1217,24 +1217,7 @@ non-nil, type COMMAND into its shell."
               (select-window (split-window-right))
             (other-window 1))
           (let ((default-directory current-buffer-directory))
-            (if (my-proj/use-rexterm-p)
-                ;; The shell lives in a Rex session labelled after the
-                ;; buffer, so a session left from an earlier buffer (or
-                ;; Emacs) is attached, and COMMAND only goes to a new one.
-                (rexterm-create ghostel-buffer-name
-                                display-buffer--same-window-action
-                                (and command (concat command "\r")))
-              (my-proj/ghostel-create ghostel-buffer-name command)))))))
-
-  (declare-function rexterm-create "rexterm" (&optional name display initial-input))
-
-  (defun my-proj/use-rexterm-p ()
-    "Non-nil when project terminals should be rexterm buffers.
-That is when rexterm and the `rex' program are installed and
-`default-directory' is local; a remote directory gets a plain ghostel."
-    (and (not (file-remote-p default-directory))
-         (fboundp 'rexterm-create)
-         (executable-find "rex")))
+            (my-proj/ghostel-create ghostel-buffer-name command))))))
 
   (defun my-proj/ghostel-create (name command)
     "Create a ghostel buffer NAME in the selected window, typing COMMAND."
@@ -2882,9 +2865,8 @@ instead of PRIMARY, and it pastes even when the program has mouse reporting on."
                                 ;; Keep the Windows PATH (python, git, ...)
                                 "MSYS2_PATH_TYPE=inherit"))))
 
-;; Project terminals (C-c v RET, C-c v c) run their shells in Rex
-;; sessions on this machine when Rex is installed: killing the buffer or
-;; quitting Emacs only detaches, and the phone app can attach too.
+;; Rex-backed terminals, on demand (M-x rexterm, rexterm-project, ...).
+;; Project terminals (C-c v RET, C-c v c) stay plain ghostel.
 (use-package rexterm
   :straight (rexterm :host github :repo "ns-mkusper/rexterm")
   :if (executable-find "rex")
